@@ -43,7 +43,7 @@ def test_gpu_required_task_fails_closed_without_gpu():
 def test_gpu_memory_requirement_filters_inadequate_gpu():
     gpu = GPUResource("cuda:0", "Small GPU", 4096, 256, 80)
     result = select_resources(
-        TaskRequirements(min_memory_mb=1024, requires_gpu=True),
+        TaskRequirements(min_gpu_memory_mb=1024, requires_gpu=True),
         snapshot(gpus=(gpu,)),
     )
     assert result["status"] == "blocked"
