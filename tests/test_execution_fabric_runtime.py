@@ -95,3 +95,41 @@ def test_execute_plan_rejects_malformed_or_oversized_requests(monkeypatch):
 
     assert missing_id.status_code == 422
     assert too_many.status_code == 422
+
+
+def test_execute_plan_preserves_canonical_authorization_required_status(monkeypatch):
+    monkeypatch.setattr(canonical, "current_user", lambda request, response: "user-test")
+
+    def dispatch(command, user_id, payload):
+        return {
+            "status": "authorization_required",
+            "route": "authorization_required",
+            "action": "publish",
+            "reason": "explicit_confirmation_required",
+            "executed": False,
+            "truthful": True,
+        }
+
+    monkeypatch.setattr(canonical, "dispatch_command", dispatch)
+    app = FastAPI()
+    register(app)
+    response = TestClient(app).post("/infinity/canonical/execute-plan", json={
+        "request_id": "integration-auth-1",
+        "steps": [
+            {"step_id": "publish", "command": "Publish the finished video"},
+            {
+                "step_id": "announce",
+                "command": "Write a publication announcement",
+                "depends_on": ["publish"],
+            },
+        ],
+    })
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "authorization_required"
+    assert result["summary"]["authorization_required"] == 1
+    assert result["steps"]["publish"]["status"] == "authorization_required"
+    assert result["steps"]["publish"]["executed"] is False
+    assert result["steps"]["publish"]["output"]["action"] == "publish"
+    assert result["steps"]["announce"]["status"] == "blocked"
