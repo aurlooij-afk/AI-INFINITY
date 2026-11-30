@@ -136,6 +136,22 @@ def execute_plan(
             }
             continue
 
+        # Preserve an explicit authorization boundary returned by a delegated
+        # dispatcher. It is not a successful execution and must block dependants,
+        # but it must not be misreported as a generic verification failure.
+        if (
+            isinstance(output, Mapping)
+            and output.get("status") == "authorization_required"
+            and output.get("executed") is False
+        ):
+            receipts[step.step_id] = {
+                "status": "authorization_required",
+                "reason": str(output.get("reason") or "explicit_authorization_required"),
+                "executed": False,
+                "output": output,
+            }
+            continue
+
         if contract.verifier is not None:
             try:
                 verified = contract.verifier(output) is True
