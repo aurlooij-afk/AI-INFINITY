@@ -9031,7 +9031,9 @@ def register(app: Any, model_fn: Optional[Callable] = None) -> None:
             # reconciled Reality Kernel proof. Never use a stale in-process flag.
             try:
                 import reality_first_3901 as _reality_kernel
-                truth = _reality_kernel.truth_for_project(project_id)
+                truth = _reality_kernel.cached_truth_for_project(project_id)
+                if truth is None:
+                    truth = _reality_kernel.truth_for_project(project_id)
             except Exception:
                 truth = {"verified": False, "truthful": False}
             if not truth.get("verified"):
