@@ -370,7 +370,7 @@ jobs:
           ffprobe -v error -show_entries format=duration,size:stream=codec_type,codec_name,width,height -of json /tmp/final.mp4 > /tmp/final-probe.json
           cat /tmp/final-probe.json
           python - <<'PY'
-          import json
+          import json, subprocess
           x=json.load(open("/tmp/final-probe.json"))
           duration=float((x.get("format") or {}).get("duration") or 0)
           streams=x.get("streams") or []
