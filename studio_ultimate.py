@@ -6199,7 +6199,8 @@ def _normalize_delivery_loudness(source: Path, out: Path, fast_mode: bool = Fals
     audio_filter = (
         f"atrim=duration={source_duration:.3f},"
         f"apad=whole_dur={source_duration:.3f},"
-        f"loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}"
+        f"loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra},"
+        "alimiter=limit=0.80:attack=5:release=50:level=false"
     )
     rate = "96k" if fast_mode else "192k"
     ffmpeg(
@@ -6222,6 +6223,12 @@ def _normalize_delivery_loudness(source: Path, out: Path, fast_mode: bool = Fals
     )
     if not out.is_file() or out.stat().st_size <= 10_000:
         raise RuntimeError("final loudness mastering produced an invalid delivery artifact")
+    decoded_peak_db = _audio_peak_db(out)
+    if decoded_peak_db is None or decoded_peak_db >= -0.1:
+        raise RuntimeError(
+            "final loudness mastering did not preserve decoded sample-peak headroom: "
+            f"{decoded_peak_db} dBFS"
+        )
     source_probe = ffprobe_json(source)
     output_probe = ffprobe_json(out)
     source_streams = source_probe.get("streams") or []
@@ -6267,6 +6274,7 @@ def _normalize_delivery_loudness(source: Path, out: Path, fast_mode: bool = Fals
         "audio_video_duration_match": True,
         "video_stream_copied": True,
         "audio_codec": str(output_audio.get("codec_name") or ""),
+        "decoded_sample_peak_db": decoded_peak_db,
         "subtitle_stream_count": sum(row.get("codec_type") == "subtitle" for row in output_streams),
         "truthful": True,
     }
@@ -9031,7 +9039,9 @@ def register(app: Any, model_fn: Optional[Callable] = None) -> None:
             # reconciled Reality Kernel proof. Never use a stale in-process flag.
             try:
                 import reality_first_3901 as _reality_kernel
-                truth = _reality_kernel.truth_for_project(project_id)
+                truth = _reality_kernel.cached_truth_for_project(project_id)
+                if truth is None:
+                    truth = _reality_kernel.truth_for_project(project_id)
             except Exception:
                 truth = {"verified": False, "truthful": False}
             if not truth.get("verified"):

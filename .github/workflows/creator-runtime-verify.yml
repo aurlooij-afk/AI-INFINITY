@@ -370,7 +370,7 @@ jobs:
           ffprobe -v error -show_entries format=duration,size:stream=codec_type,codec_name,width,height -of json /tmp/final.mp4 > /tmp/final-probe.json
           cat /tmp/final-probe.json
           python - <<'PY'
-          import json
+          import json, subprocess
           x=json.load(open("/tmp/final-probe.json"))
           duration=float((x.get("format") or {}).get("duration") or 0)
           streams=x.get("streams") or []
@@ -408,6 +408,15 @@ jobs:
                 if [ $? -ne 0 ]; then rm -f "$REVIEW/$name"; fi
               done
               printf '%s\n' "$PROJECT_ID" > "$REVIEW/project_id.txt"
+              OTIO_STATUS=$(curl -sS -o "$REVIEW/timeline-export-response.json" -w "%{http_code}" -X POST -c /tmp/cookies.txt -b /tmp/cookies.txt "http://127.0.0.1:10000/infinity/pro2/project/$PROJECT_ID/timeline/otio/export")
+              if [ "$OTIO_STATUS" = "200" ]; then
+                OTIO_URL=$(python -c 'import json; print((json.load(open("'"$REVIEW"'/timeline-export-response.json")).get("timeline") or {}).get("download_url",""))')
+                OTIO_BUNDLE_URL=$(python -c 'import json; print((json.load(open("'"$REVIEW"'/timeline-export-response.json")).get("bundle") or {}).get("download_url",""))')
+                if [ -n "$OTIO_URL" ]; then curl -fsS -c /tmp/cookies.txt -b /tmp/cookies.txt "http://127.0.0.1:10000$OTIO_URL" -o "$REVIEW/timeline.otio" 2>"$REVIEW/timeline-export-download-error.txt"; fi
+                if [ -n "$OTIO_BUNDLE_URL" ]; then curl -fsS -c /tmp/cookies.txt -b /tmp/cookies.txt "http://127.0.0.1:10000$OTIO_BUNDLE_URL" -o "$REVIEW/timeline-export.zip" 2>"$REVIEW/timeline-bundle-download-error.txt"; fi
+              else
+                printf 'OTIO export endpoint returned HTTP %s\n' "$OTIO_STATUS" > "$REVIEW/timeline-export-error.txt"
+              fi
             fi
           fi
           if [ -s "$REVIEW/final.mp4" ]; then
