@@ -141,6 +141,9 @@ def test_final_audio_master_pads_early_ended_audio_stream_to_video_duration(tmp_
     assert 3.8 <= output_duration <= 4.2, output_probe
     assert abs(audio_duration - output_duration) <= 0.75, (audio_duration, output_duration, output_probe)
     assert result["audio_video_duration_match"] is True
+    decoded_peak = studio._audio_peak_db(mastered)
+    assert decoded_peak is not None and decoded_peak < -0.1, decoded_peak
+    assert result["decoded_sample_peak_db"] == decoded_peak
     subprocess.run(
         [ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-i", str(mastered), "-f", "null", "-"],
         check=True,
