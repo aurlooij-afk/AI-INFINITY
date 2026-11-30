@@ -43,6 +43,7 @@ class ResourceSnapshot:
 @dataclass(frozen=True)
 class TaskRequirements:
     min_memory_mb: int = 0
+    min_gpu_memory_mb: int = 0
     requires_gpu: bool = False
     prefer_gpu: bool = True
     allow_cpu_fallback: bool = True
@@ -189,7 +190,7 @@ def select_resources(
 
     candidates = [
         gpu for gpu in resources.gpus
-        if gpu.memory_free_mb is None or gpu.memory_free_mb >= requirements.min_memory_mb
+        if gpu.memory_free_mb is None or gpu.memory_free_mb >= requirements.min_gpu_memory_mb
     ]
     if requirements.prefer_gpu and candidates:
         chosen = max(candidates, key=lambda gpu: gpu.memory_free_mb or 0)
