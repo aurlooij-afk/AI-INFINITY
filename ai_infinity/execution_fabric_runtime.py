@@ -48,11 +48,15 @@ def register(app: Any) -> None:
     @app.post("/infinity/canonical/execute-plan")
     async def canonical_execute_plan(request: Request, response: Response):
         user_id = canonical.current_user(request, response)
-        raw_body = await request.body()
-        if len(raw_body) > MAX_REQUEST_BYTES:
-            raise HTTPException(413, "The execution-plan request exceeds the 128 KiB limit.")
+        # Stream and cap bytes while reading. Request.body() would buffer an
+        # unbounded client body before checking the limit, defeating the guard.
+        chunks = bytearray()
+        async for chunk in request.stream():
+            if len(chunks) + len(chunk) > MAX_REQUEST_BYTES:
+                raise HTTPException(413, "The execution-plan request exceeds the 128 KiB limit.")
+            chunks.extend(chunk)
         try:
-            body = json.loads(raw_body)
+            body = json.loads(bytes(chunks))
         except (json.JSONDecodeError, UnicodeDecodeError):
             raise HTTPException(400, "The execution-plan body must contain valid JSON.") from None
         if not isinstance(body, dict):
