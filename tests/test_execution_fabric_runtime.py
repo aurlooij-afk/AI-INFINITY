@@ -172,4 +172,3 @@ def test_execute_plan_preserves_canonical_authorization_required_status(monkeypa
     assert result["steps"]["publish"]["executed"] is False
     assert result["steps"]["publish"]["output"]["action"] == "publish"
     assert result["steps"]["announce"]["status"] == "blocked"
-}
