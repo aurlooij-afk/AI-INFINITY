@@ -7,6 +7,7 @@ introduce a second tool registry or bypass canonical routing, ownership checks,
 or action-specific authorization.
 """
 
+import json
 from typing import Any
 
 from fastapi import HTTPException, Request, Response
@@ -22,6 +23,8 @@ from ai_infinity.execution_fabric import (
 MAX_PLAN_STEPS = 20
 MAX_COMMAND_LENGTH = 4000
 MAX_REQUEST_ID_LENGTH = 128
+MAX_STEP_ID_LENGTH = 128
+MAX_REQUEST_BYTES = 128 * 1024
 _AGENT_ONLY_ROUTES = {"script", "strategy", "marketing", "seo"}
 
 
@@ -45,11 +48,20 @@ def register(app: Any) -> None:
     @app.post("/infinity/canonical/execute-plan")
     async def canonical_execute_plan(request: Request, response: Response):
         user_id = canonical.current_user(request, response)
-        body = await request.json()
+        raw_body = await request.body()
+        if len(raw_body) > MAX_REQUEST_BYTES:
+            raise HTTPException(413, "The execution-plan request exceeds the 128 KiB limit.")
+        try:
+            body = json.loads(raw_body)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise HTTPException(400, "The execution-plan body must contain valid JSON.") from None
         if not isinstance(body, dict):
             raise HTTPException(422, "The execution-plan body must be a JSON object.")
 
-        request_id = str(body.get("request_id") or "").strip()
+        request_id_value = body.get("request_id")
+        if not isinstance(request_id_value, str):
+            raise HTTPException(422, "request_id must be a string.")
+        request_id = request_id_value.strip()
         if not request_id or len(request_id) > MAX_REQUEST_ID_LENGTH:
             raise HTTPException(422, "request_id is required and must be at most 128 characters.")
 
@@ -61,14 +73,18 @@ def register(app: Any) -> None:
         for index, item in enumerate(raw_steps, 1):
             if not isinstance(item, dict):
                 raise HTTPException(422, f"step {index} must be an object.")
-            step_id = str(item.get("step_id") or "").strip()
-            command = str(item.get("command") or "").strip()
-            if not step_id:
-                raise HTTPException(422, f"step {index} requires step_id.")
+            step_id_value = item.get("step_id")
+            command_value = item.get("command")
+            if not isinstance(step_id_value, str) or not isinstance(command_value, str):
+                raise HTTPException(422, f"step {index} requires string step_id and command values.")
+            step_id = step_id_value.strip()
+            command = command_value.strip()
+            if not step_id or len(step_id) > MAX_STEP_ID_LENGTH:
+                raise HTTPException(422, f"step {index} step_id must contain 1..{MAX_STEP_ID_LENGTH} characters.")
             if not 3 <= len(command) <= MAX_COMMAND_LENGTH:
                 raise HTTPException(422, f"step {step_id} command must contain 3..{MAX_COMMAND_LENGTH} characters.")
-            payload = item.get("payload") or {}
-            dependencies = item.get("depends_on") or []
+            payload = item.get("payload", {})
+            dependencies = item.get("depends_on", [])
             if not isinstance(payload, dict):
                 raise HTTPException(422, f"step {step_id} payload must be an object.")
             if not isinstance(dependencies, list) or any(not isinstance(dep, str) for dep in dependencies):
