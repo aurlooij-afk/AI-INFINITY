@@ -44,6 +44,8 @@ def test_execute_plan_dispatches_real_canonical_commands_in_dependency_order(mon
     ]
     assert all(item[1] == "user-test" for item in calls)
     assert all(item[3] is not None for item in calls), "authenticated request must reach execution core"
+    assert all(item[2]["idempotency_key"].startswith("plan-") for item in calls)
+    assert len({item[2]["idempotency_key"] for item in calls}) == 2
 
 
 def test_execute_plan_blocks_dependants_when_canonical_dispatch_is_not_verified(monkeypatch):
@@ -174,3 +176,27 @@ def test_execute_plan_preserves_canonical_authorization_required_status(monkeypa
     assert result["steps"]["publish"]["executed"] is False
     assert result["steps"]["publish"]["output"]["action"] == "publish"
     assert result["steps"]["announce"]["status"] == "blocked"
+
+
+
+def test_execution_core_replay_is_accepted_only_for_a_known_accepted_or_completed_receipt():
+    from ai_infinity.execution_fabric_runtime import _verified_canonical_result
+
+    assert _verified_canonical_result({
+        "status": "existing",
+        "idempotent_replay": True,
+        "execution": {"state": "accepted"},
+        "truthful": True,
+    }) is True
+    assert _verified_canonical_result({
+        "status": "existing",
+        "idempotent_replay": True,
+        "execution": {"state": "running"},
+        "truthful": True,
+    }) is False
+    assert _verified_canonical_result({
+        "status": "existing",
+        "idempotent_replay": False,
+        "execution": {"state": "completed"},
+        "truthful": True,
+    }) is False
