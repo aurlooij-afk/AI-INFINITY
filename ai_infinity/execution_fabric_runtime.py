@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import HTTPException, Request, Response
 
 import ai_infinity_canonical as canonical
+import ai_infinity.execution_core as execution_core
 from ai_infinity.execution_fabric import (
     ExecutionPlan,
     ExecutionStep,
@@ -101,10 +102,13 @@ def register(app: Any) -> None:
             ))
 
         def dispatch(inputs: dict[str, Any]) -> dict[str, Any]:
-            return canonical.dispatch_command(
+            # Route every DAG step through the shared execution control plane.
+            # This persists lifecycle receipts and preserves domain authorization.
+            return execution_core.dispatch(
                 inputs["command"],
                 user_id,
                 inputs.get("payload") or {},
+                request=request,
             )
 
         contract = ToolContract(
