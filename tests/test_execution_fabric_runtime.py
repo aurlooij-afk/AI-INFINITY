@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import ai_infinity_canonical as canonical
+import ai_infinity.execution_core as execution_core
 from ai_infinity.execution_fabric_runtime import MAX_REQUEST_BYTES, register
 
 
@@ -11,8 +12,8 @@ def test_execute_plan_dispatches_real_canonical_commands_in_dependency_order(mon
     calls = []
     monkeypatch.setattr(canonical, "current_user", lambda request, response: "user-test")
 
-    def dispatch(command, user_id, payload):
-        calls.append((command, user_id, payload))
+    def dispatch(command, user_id, payload, request=None):
+        calls.append((command, user_id, payload, request))
         return {
             "status": "completed",
             "route": "research" if command.startswith("Research") else "script",
@@ -21,7 +22,7 @@ def test_execute_plan_dispatches_real_canonical_commands_in_dependency_order(mon
             "result": {"command": command},
         }
 
-    monkeypatch.setattr(canonical, "dispatch_command", dispatch)
+    monkeypatch.setattr(execution_core, "dispatch", dispatch)
     app = FastAPI()
     register(app)
     client = TestClient(app)
@@ -42,13 +43,14 @@ def test_execute_plan_dispatches_real_canonical_commands_in_dependency_order(mon
         "Draft a script about safe AI",
     ]
     assert all(item[1] == "user-test" for item in calls)
+    assert all(item[3] is not None for item in calls), "authenticated request must reach execution core"
 
 
 def test_execute_plan_blocks_dependants_when_canonical_dispatch_is_not_verified(monkeypatch):
     calls = []
     monkeypatch.setattr(canonical, "current_user", lambda request, response: "user-test")
 
-    def dispatch(command, user_id, payload):
+    def dispatch(command, user_id, payload, request=None):
         calls.append(command)
         if command.startswith("Research"):
             return {
@@ -60,7 +62,7 @@ def test_execute_plan_blocks_dependants_when_canonical_dispatch_is_not_verified(
             }
         return {"status": "completed", "route": "script", "executed": True, "truthful": True}
 
-    monkeypatch.setattr(canonical, "dispatch_command", dispatch)
+    monkeypatch.setattr(execution_core, "dispatch", dispatch)
     app = FastAPI()
     register(app)
     response = TestClient(app).post("/infinity/canonical/execute-plan", json={
@@ -139,7 +141,7 @@ def test_execute_plan_rejects_oversized_body_before_parsing(monkeypatch):
 def test_execute_plan_preserves_canonical_authorization_required_status(monkeypatch):
     monkeypatch.setattr(canonical, "current_user", lambda request, response: "user-test")
 
-    def dispatch(command, user_id, payload):
+    def dispatch(command, user_id, payload, request=None):
         return {
             "status": "authorization_required",
             "route": "authorization_required",
@@ -149,7 +151,7 @@ def test_execute_plan_preserves_canonical_authorization_required_status(monkeypa
             "truthful": True,
         }
 
-    monkeypatch.setattr(canonical, "dispatch_command", dispatch)
+    monkeypatch.setattr(execution_core, "dispatch", dispatch)
     app = FastAPI()
     register(app)
     response = TestClient(app).post("/infinity/canonical/execute-plan", json={
