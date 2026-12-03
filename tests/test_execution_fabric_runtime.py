@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import ai_infinity_canonical as canonical
-from ai_infinity.execution_fabric_runtime import register
+from ai_infinity.execution_fabric_runtime import MAX_REQUEST_BYTES, register
 
 
 def test_execute_plan_dispatches_real_canonical_commands_in_dependency_order(monkeypatch):
@@ -97,6 +97,45 @@ def test_execute_plan_rejects_malformed_or_oversized_requests(monkeypatch):
     assert too_many.status_code == 422
 
 
+def test_execute_plan_rejects_invalid_json_and_non_object_payloads(monkeypatch):
+    monkeypatch.setattr(canonical, "current_user", lambda request, response: "user-test")
+    app = FastAPI()
+    register(app)
+    client = TestClient(app)
+
+    invalid_json = client.post(
+        "/infinity/canonical/execute-plan",
+        content=b'{"request_id":',
+        headers={"content-type": "application/json"},
+    )
+    non_object_payload = client.post("/infinity/canonical/execute-plan", json={
+        "request_id": "bad-payload",
+        "steps": [{"step_id": "one", "command": "Check capabilities", "payload": ["not", "an", "object"]}],
+    })
+    non_string_id = client.post("/infinity/canonical/execute-plan", json={
+        "request_id": 123,
+        "steps": [{"step_id": "one", "command": "Check capabilities"}],
+    })
+
+    assert invalid_json.status_code == 400
+    assert non_object_payload.status_code == 422
+    assert non_string_id.status_code == 422
+
+
+def test_execute_plan_rejects_oversized_body_before_parsing(monkeypatch):
+    monkeypatch.setattr(canonical, "current_user", lambda request, response: "user-test")
+    app = FastAPI()
+    register(app)
+
+    response = TestClient(app).post(
+        "/infinity/canonical/execute-plan",
+        content=b" " * (MAX_REQUEST_BYTES + 1),
+        headers={"content-type": "application/json"},
+    )
+
+    assert response.status_code == 413
+
+
 def test_execute_plan_preserves_canonical_authorization_required_status(monkeypatch):
     monkeypatch.setattr(canonical, "current_user", lambda request, response: "user-test")
 
@@ -133,3 +172,4 @@ def test_execute_plan_preserves_canonical_authorization_required_status(monkeypa
     assert result["steps"]["publish"]["executed"] is False
     assert result["steps"]["publish"]["output"]["action"] == "publish"
     assert result["steps"]["announce"]["status"] == "blocked"
+}
