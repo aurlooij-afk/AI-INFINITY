@@ -7,6 +7,7 @@ introduce a second tool registry or bypass canonical routing, ownership checks,
 or action-specific authorization.
 """
 
+import hashlib
 import json
 from typing import Any
 
@@ -33,7 +34,15 @@ def _verified_canonical_result(value: Any) -> bool:
     """Accept only a truthful result that confirms a supported operation ran."""
     if not isinstance(value, dict) or value.get("truthful") is not True:
         return False
-    if value.get("status") not in {"completed", "queued", "running", "producing", "discovery_started"}:
+    status = value.get("status")
+    if status == "existing":
+        execution = value.get("execution")
+        return (
+            isinstance(execution, dict)
+            and value.get("idempotent_replay") is True
+            and execution.get("state") in {"accepted", "completed"}
+        )
+    if status not in {"completed", "queued", "running", "producing", "discovery_started"}:
         return False
     if value.get("executed") is True or value.get("read_only") is True:
         return True
@@ -94,6 +103,13 @@ def register(app: Any) -> None:
                 raise HTTPException(422, f"step {step_id} payload must be an object.")
             if not isinstance(dependencies, list) or any(not isinstance(dep, str) for dep in dependencies):
                 raise HTTPException(422, f"step {step_id} depends_on must be a list of step IDs.")
+            # A repeated plan request must not enqueue duplicate side effects.
+            # The execution core binds this stable key to the exact command hash.
+            payload = dict(payload)
+            payload.setdefault(
+                "idempotency_key",
+                "plan-" + hashlib.sha256(f"{request_id}:{step_id}".encode("utf-8")).hexdigest()[:48],
+            )
             steps.append(ExecutionStep(
                 step_id=step_id,
                 tool="canonical.dispatch",
