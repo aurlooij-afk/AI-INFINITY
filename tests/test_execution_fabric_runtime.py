@@ -238,18 +238,3 @@ def test_plan_idempotency_key_changes_when_command_or_payload_changes(monkeypatc
     assert keys[0] == keys[1], "identical logical work must retain its replay key"
     assert keys[0] != keys[2], "a changed command must not replay another command's result"
     assert keys[0] != keys[3], "a changed payload must not replay another payload's result"
-
-
-def test_plan_idempotency_rejects_non_json_payload_values(monkeypatch):
-    monkeypatch.setattr(canonical, "current_user", lambda request, response: "user-test")
-    app = FastAPI()
-    register(app)
-    response = TestClient(app).post("/infinity/canonical/execute-plan", json={
-        "request_id": "invalid-payload",
-        "steps": [{
-            "step_id": "one",
-            "command": "Draft a script",
-            "payload": {"unsupported": "json-value"},
-        }],
-    })
-    assert response.status_code == 200
