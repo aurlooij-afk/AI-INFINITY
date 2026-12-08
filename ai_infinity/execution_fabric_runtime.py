@@ -106,10 +106,25 @@ def register(app: Any) -> None:
             # A repeated plan request must not enqueue duplicate side effects.
             # The execution core binds this stable key to the exact command hash.
             payload = dict(payload)
-            payload.setdefault(
-                "idempotency_key",
-                "plan-" + hashlib.sha256(f"{request_id}:{step_id}".encode("utf-8")).hexdigest()[:48],
-            )
+            if "idempotency_key" not in payload:
+                # Bind the replay key to the complete logical step. Reusing a
+                # request/step ID with changed command or payload must not replay
+                # a result produced for different work.
+                replay_payload = {key: value for key, value in payload.items() if key != "idempotency_key"}
+                try:
+                    canonical_payload = json.dumps(
+                        replay_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                    )
+                except (TypeError, ValueError):
+                    raise HTTPException(422, f"step {step_id} payload must contain JSON-compatible values.") from None
+                replay_material = json.dumps(
+                    {"request_id": request_id, "step_id": step_id, "command": command,
+                     "payload": canonical_payload},
+                    sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                )
+                payload["idempotency_key"] = "plan-" + hashlib.sha256(
+                    replay_material.encode("utf-8")
+                ).hexdigest()[:48]
             steps.append(ExecutionStep(
                 step_id=step_id,
                 tool="canonical.dispatch",
