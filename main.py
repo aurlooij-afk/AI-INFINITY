@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 from fastapi import FastAPI, Request, Response
 import ai_infinity_canonical
+import ai_infinity.execution_fabric_runtime as execution_fabric_runtime
 import universal_command_batch
 import reality_first_3901
 import studio_ultimate
@@ -77,6 +78,7 @@ from ai_infinity.native_image_runtime import install as _install_native_image_ru
 _install_native_image_runtime(studio_ultimate)
 del _install_native_image_runtime
 ai_infinity_canonical.register(app)
+execution_fabric_runtime.register(app)
 universal_command_batch.register(app)
 studio_ultimate.register(app)
 reality_first_3901.register(app)
