@@ -46,6 +46,7 @@ class EvaluationEvidence:
     security_tests_passed: bool
     provenance_verified: bool
     license_approved: bool
+    cost_policy_approved: bool
     quality_score: float
     reliability: float
     evaluated_version: str
@@ -91,6 +92,10 @@ class AdaptiveCapabilityRegistry:
             )
         if len(manifest.capability_id) > 160 or len(manifest.version) > 80:
             raise CapabilityLifecycleError("manifest identifier or version is too long")
+        if manifest.license_id.strip().lower() in {"", "unknown", "unverified"}:
+            raise CapabilityLifecycleError("a declared, reviewable license is required")
+        if not manifest.provenance_uri.strip():
+            raise CapabilityLifecycleError("a provenance URI is required")
         if manifest.interface not in {"mcp", "a2a", "openapi", "python", "http", "local"}:
             raise CapabilityLifecycleError("unsupported capability interface")
 
@@ -127,6 +132,7 @@ class AdaptiveCapabilityRegistry:
             (evidence.security_tests_passed, "security_tests_failed"),
             (evidence.provenance_verified, "provenance_unverified"),
             (evidence.license_approved, "license_not_approved"),
+            (evidence.cost_policy_approved, "cost_policy_not_approved"),
             (evidence.quality_score >= self.minimum_quality, "quality_below_threshold"),
             (evidence.reliability >= self.minimum_reliability, "reliability_below_threshold"),
         ):
