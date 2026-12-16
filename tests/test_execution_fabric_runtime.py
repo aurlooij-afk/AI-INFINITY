@@ -234,7 +234,13 @@ def test_plan_idempotency_key_changes_when_command_or_payload_changes(monkeypatc
     assert submit("Draft a script").status_code == 200
     assert submit("Research a script").status_code == 200
     assert submit("Draft a script", {"tone": "formal"}).status_code == 200
+    # A caller cannot force unrelated work to share a replay receipt.
+    assert submit("Research a different topic", {
+        "idempotency_key": keys[0],
+        "topic": "different",
+    }).status_code == 200
 
     assert keys[0] == keys[1], "identical logical work must retain its replay key"
     assert keys[0] != keys[2], "a changed command must not replay another command's result"
     assert keys[0] != keys[3], "a changed payload must not replay another payload's result"
+    assert keys[0] != keys[4], "caller-supplied replay keys must be ignored"
