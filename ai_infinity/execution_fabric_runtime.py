@@ -103,28 +103,26 @@ def register(app: Any) -> None:
                 raise HTTPException(422, f"step {step_id} payload must be an object.")
             if not isinstance(dependencies, list) or any(not isinstance(dep, str) for dep in dependencies):
                 raise HTTPException(422, f"step {step_id} depends_on must be a list of step IDs.")
-            # A repeated plan request must not enqueue duplicate side effects.
-            # The execution core binds this stable key to the exact command hash.
+            # The replay key is server-derived and bound to the complete
+            # logical step. Never trust a caller-supplied key: reusing one across
+            # different commands or payloads could replay the wrong receipt and
+            # suppress legitimate work.
             payload = dict(payload)
-            if "idempotency_key" not in payload:
-                # Bind the replay key to the complete logical step. Reusing a
-                # request/step ID with changed command or payload must not replay
-                # a result produced for different work.
-                replay_payload = {key: value for key, value in payload.items() if key != "idempotency_key"}
-                try:
-                    canonical_payload = json.dumps(
-                        replay_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-                    )
-                except (TypeError, ValueError):
-                    raise HTTPException(422, f"step {step_id} payload must contain JSON-compatible values.") from None
-                replay_material = json.dumps(
-                    {"request_id": request_id, "step_id": step_id, "command": command,
-                     "payload": canonical_payload},
-                    sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            payload.pop("idempotency_key", None)
+            try:
+                canonical_payload = json.dumps(
+                    payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
                 )
-                payload["idempotency_key"] = "plan-" + hashlib.sha256(
-                    replay_material.encode("utf-8")
-                ).hexdigest()[:48]
+            except (TypeError, ValueError):
+                raise HTTPException(422, f"step {step_id} payload must contain JSON-compatible values.") from None
+            replay_material = json.dumps(
+                {"request_id": request_id, "step_id": step_id, "command": command,
+                 "payload": canonical_payload},
+                sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            )
+            payload["idempotency_key"] = "plan-" + hashlib.sha256(
+                replay_material.encode("utf-8")
+            ).hexdigest()[:48]
             steps.append(ExecutionStep(
                 step_id=step_id,
                 tool="canonical.dispatch",
