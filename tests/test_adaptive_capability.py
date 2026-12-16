@@ -35,6 +35,7 @@ def evidence(**overrides):
         "security_tests_passed": True,
         "provenance_verified": True,
         "license_approved": True,
+        "cost_policy_approved": True,
         "quality_score": 0.95,
         "reliability": 0.999,
         "evaluated_version": "1.2.0",
@@ -78,6 +79,7 @@ def test_capability_requires_evidence_then_canary_and_rollback_ready_promotion()
         ({"security_tests_passed": False}, "security_tests_failed"),
         ({"provenance_verified": False}, "provenance_unverified"),
         ({"license_approved": False}, "license_not_approved"),
+        ({"cost_policy_approved": False}, "cost_policy_not_approved"),
         ({"quality_score": 0.2}, "quality_below_threshold"),
         ({"reliability": 0.5}, "reliability_below_threshold"),
     ],
@@ -124,3 +126,17 @@ def test_unsupported_interface_is_rejected_before_registration():
     registry = AdaptiveCapabilityRegistry()
     with pytest.raises(CapabilityLifecycleError, match="unsupported"):
         registry.discover(manifest(interface="unknown-protocol"))
+
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"license_id": "unknown"},
+        {"provenance_uri": ""},
+    ],
+)
+def test_manifest_requires_reviewable_license_and_provenance(override):
+    registry = AdaptiveCapabilityRegistry()
+    with pytest.raises(CapabilityLifecycleError):
+        registry.discover(manifest(**override))
