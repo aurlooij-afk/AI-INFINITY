@@ -14,7 +14,7 @@ import os
 import time
 from typing import Any
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 
 APP = globals()["app"]
 DB = globals()["db"]
@@ -27,14 +27,21 @@ BUILD = "INFINITY-UNIVERSAL-INTEGRATION-LAYER"
 try:
     from studio_ultimate import _get_user_id, _connect
 except Exception:
-    _get_user_id = lambda request: "u_local"
+    # Identity resolution must fail closed. A shared fallback identity would
+    # collapse every anonymous/failed request into the same tenant.
+    _get_user_id = None
     _connect = DB
 
 def _uid(request: Request) -> str:
+    if _get_user_id is None:
+        raise HTTPException(status_code=503, detail="User identity service unavailable")
     try:
-        return _get_user_id(request)
-    except Exception:
-        return "u_local"
+        user_id = str(_get_user_id(request) or "").strip()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Unable to resolve user identity") from exc
+    if not user_id or user_id == "u_local":
+        raise HTTPException(status_code=401, detail="A valid user identity is required")
+    return user_id
 
 def _route_paths() -> set[str]:
     return {str(getattr(r, "path", "")) for r in APP.router.routes}
@@ -100,8 +107,15 @@ def artifacts(request: Request, limit: int = 50):
     try:
         with LOCK, _connect() as c:
             rows=[dict(x) for x in c.execute(
-                "SELECT project_id,kind,path,media_type,metadata_json,created_at FROM studio_assets_3610 ORDER BY id DESC LIMIT ?",
-                (limit,),
+                """
+                SELECT a.project_id,a.kind,a.path,a.media_type,a.metadata_json,a.created_at
+                FROM studio_assets_3610 AS a
+                INNER JOIN studio_projects_3610 AS p ON p.project_id = a.project_id
+                WHERE p.user_id = ?
+                ORDER BY a.id DESC
+                LIMIT ?
+                """,
+                (uid, limit),
             ).fetchall()]
     except Exception:
         rows=[]
